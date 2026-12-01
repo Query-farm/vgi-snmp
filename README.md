@@ -1,15 +1,23 @@
 <p align="center">
-  <img src="docs/vgi-logo.png" alt="Vector Gateway Interface (VGI)" width="320">
+  <a href="https://query.farm">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/logo/wordmark-dark.svg">
+      <img src="https://query.farm/media-kit/logo/wordmark-light.svg" alt="Query.Farm" width="300">
+    </picture>
+  </a>
 </p>
 
-<p align="center"><em>A Query.Farm VGI worker for DuckDB.</em></p>
+<h1 align="center">Query SNMP Devices — GET, Walk & MIB Tables — in DuckDB</h1>
 
-# Query SNMP Devices — GET, Walk & MIB Tables — in DuckDB
+<p align="center">
+  <a href="https://github.com/Query-farm/vgi-snmp/actions/workflows/ci.yml"><img src="https://github.com/Query-farm/vgi-snmp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Query-farm/vgi-snmp/releases/latest"><img src="https://img.shields.io/github/v/release/Query-farm/vgi-snmp?sort=semver&color=45632F" alt="Latest release"></a>
+  <a href="https://query.farm/products/orchard/connectors/snmp/"><img src="https://img.shields.io/badge/docs-Orchard-D9A441" alt="Documentation on Orchard"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-blue" alt="License: 0BSD"></a>
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/shields/vgi-worker.svg" alt="vgi worker: query.farm" height="20"></a>
+</p>
 
-> **vgi-snmp** · a [Query.Farm](https://query.farm) VGI worker · written in Python · powered by [pysnmp](https://www.pysnmp.com/)
-
-[![CI](https://github.com/Query-farm/vgi-snmp/actions/workflows/ci.yml/badge.svg)](https://github.com/Query-farm/vgi-snmp/actions/workflows/ci.yml)
-[![vgi worker: query.farm](https://query.farm/media-kit/shields/vgi-worker.svg)](https://query.farm)
+<p align="center"><b>vgi-snmp</b> · a <a href="https://query.farm/vgi/">VGI</a> worker by <a href="https://query.farm">Query.Farm</a></p>
 
 Routers, switches, servers, printers and UPS units all speak SNMP. This worker turns
 them into SQL tables: `GET` specific instances, walk a subtree, or read a MIB table such
@@ -17,121 +25,53 @@ as `ifXTable` or `hrStorageTable` **as typed rows with one column per MIB column
 supports SNMP v1, v2c and v3 (USM authentication and privacy), and keeps credentials out
 of your queries with host-scoped DuckDB secrets.
 
-```sql
--- Interface traffic, one row per interface, Counter64 as UBIGINT.
-SELECT ifName, ifHCInOctets, ifHCOutOctets
-FROM snmp.main.snmp_table('10.0.0.1', 'ifXTable')
-ORDER BY ifHCInOctets DESC;
-
--- Disk and memory use from HOST-RESOURCES-MIB.
-SELECT hrStorageDescr, round(100.0 * hrStorageUsed / nullif(hrStorageSize, 0), 1) AS pct_used
-FROM snmp.main.snmp_table('10.0.0.1', 'hrStorageTable');
-
--- Specific instances.
-SELECT object, value FROM snmp.main.snmp_get('10.0.0.1', 'sysName.0', 'sysDescr.0', 'sysUpTime.0');
-```
+<p align="center">
+  <a href="https://query.farm/products/orchard/connectors/snmp/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/products/orchard/orchard-banner-dark.png">
+      <img src="https://query.farm/media-kit/products/orchard/orchard-banner-light.png" alt="Documentation and hosting on Orchard: every function and table with runnable examples; run it yourself or let Query.Farm host it" width="640">
+    </picture>
+  </a>
+</p>
 
 ## Quick start
 
-**Prerequisites:** [uv](https://docs.astral.sh/uv/) and DuckDB 2.0 (or
-[Haybarn](https://query.farm/products/haybarn)).
-
-vgi-snmp 0.2.0 speaks VGI protocol 3.4, so it needs Haybarn 2.0.1 or newer (Haybarn 2.0.0 loads a 3.3 `vgi` extension that cannot attach it).
-
 ```sql
 SET allow_extension_repositories = 'allowed';
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';
+
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
+    WITH PREFIX 'https://duckdb-extensions.query.farm';
+
 INSTALL vgi FROM query_farm;
 LOAD vgi FROM query_farm;
 
-ATTACH 'snmp' (TYPE vgi, LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-snmp@v0.2.0 vgi-snmp-worker');
-```
+ATTACH 'snmp' AS snmp (
+  TYPE vgi,
+  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-snmp@v0.2.0 vgi-snmp-worker'
+);
 
-On Haybarn use `INSTALL vgi FROM community; LOAD vgi;` instead of the first four lines.
+-- Identify a device by its system group
+SELECT object, value
+FROM snmp.main.snmp_get(
+  '192.0.2.10',
+  'sysName.0',
+  'sysDescr.0',
+  'sysLocation.0'
+)
+ORDER BY object;
 
-**From a checkout:**
+-- Uptime in days from sysUpTime (hundredths of a second)
+SELECT round(value_int / 8640000.0, 1) AS uptime_days
+FROM snmp.main.snmp_get('192.0.2.10', 'sysUpTime.0', community := 'monitor');
 
-```bash
-make build
-```
-
-```sql
-ATTACH 'snmp' (TYPE vgi, LOCATION '/abs/path/to/vgi-snmp/.venv/bin/vgi-snmp-worker');
-```
-
-Use an absolute path: a relative `LOCATION` resolves against DuckDB's working directory.
-
-## Functions
-
-| Function | What it does |
-|---|---|
-| `snmp_get(host, oid, ...)` | `GET` one or more instances: one row per OID, in argument order. Missing ones are rows typed `noSuchObject` / `noSuchInstance`. |
-| `snmp_walk(host, oid, max_repetitions := 25)` | Every instance under a subtree, like `snmpbulkwalk` (GETBULK on v2c/v3, GETNEXT on v1). Streams in OID order, so `LIMIT` ends the walk early. |
-| `snmp_table(host, table, max_repetitions := 25)` | A MIB conceptual table as typed rows, like `snmptable`. Only the columns your query uses are fetched. |
-| `snmp_oid(name)` | Offline: `'IF-MIB::ifInOctets.3'` → `'1.3.6.1.2.1.2.2.1.10.3'`. NULL for unknown names. |
-| `snmp_oid_name(oid)` | Offline: `'1.3.6.1.2.1.1.3.0'` → `'SNMPv2-MIB::sysUpTime.0'`. |
-| `snmp_mib_objects(module := NULL, kind := NULL)` | Offline: every object in the loaded MIBs, with OID, syntax, access, units and description. |
-
-**OIDs** can be numeric (`1.3.6.1.2.1.1.5.0`) or MIB names (`sysName.0`,
-`IF-MIB::ifHCInOctets.2`). Scalars need their `.0` instance suffix.
-
-**`snmp_get` / `snmp_walk` columns:** `host`, `oid`, `name` (`SNMPv2-MIB::sysName.0`),
-`object` (`sysName`), `instance` (`0`), `type` (SNMP type: `INTEGER`, `OCTET STRING`,
-`Counter64`, `TimeTicks`, ...), `value` (display text formatted by the MIB: enum labels,
-MAC addresses, strings), `value_int` (`DECIMAL(20,0)`, exact for every integer type
-including Counter64), and `value_bytes` (`BLOB`, raw octets).
-
-**`snmp_table` columns** come from the MIB at bind time, so `DESCRIBE` works without a
-device: `_index` (the row's instance suffix), the table's INDEX objects decoded from it
-(`ifIndex`, or `ipNetToPhysicalIfIndex, ...NetAddressType, ...NetAddress`), then one column
-per readable column object, named after it. Counter64 becomes `UBIGINT`, other integers
-`BIGINT`, enumerations their label (`'up'`), and everything else display text. Tables
-that augment another (`ifXTable` augments `ifTable`) share its index:
-
-```sql
-SELECT t.ifDescr, t.ifOperStatus, x.ifAlias, x.ifHighSpeed
-FROM snmp.main.snmp_table('10.0.0.1', 'ifTable') t
-JOIN snmp.main.snmp_table('10.0.0.1', 'ifXTable') x USING (_index);
-```
-
-`TimeTicks` are hundredths of a second (`sysUpTime.0 / 8640000.0` days). OIDs are
-`VARCHAR`; sort them numerically with `ORDER BY string_split(oid, '.')::INTEGER[]`.
-
-OID-valued columns decode offline with `snmp_oid_name`. `hrStorageType`, for example,
-tells RAM from fixed disks:
-
-```sql
-SELECT split_part(snmp.main.snmp_oid_name(hrStorageType), '::', 2) AS storage_type,
-       hrStorageDescr,
-       round(hrStorageUsed * hrStorageAllocationUnits / 1e9, 2) AS used_gb
-FROM snmp.main.snmp_table('10.0.0.1', 'hrStorageTable')
-ORDER BY storage_type, hrStorageDescr;
-```
-
-### Connection arguments
-
-Every device function takes these named arguments:
-
-| Argument | Default | Meaning |
-|---|---|---|
-| `version` | `'3'` if a v3 user is configured, else `'2c'` | `'1'`, `'2c'` or `'3'` |
-| `community` | secret, then `SNMP_COMMUNITY`, then `'public'` | v1/v2c community |
-| `port` | 161 | UDP port (or write `host:port`, `[v6addr]:port`) |
-| `timeout` | 2.0 | seconds to wait for each response |
-| `retries` | 1 | retransmissions after a timeout |
-| `context` | `''` | SNMPv3 context name |
-
-A wrong community or v3 credential gets no answer from most agents, so it shows up as a
-timeout that names the agent.
-
-### Polling several devices
-
-Each call queries one agent. `UNION ALL` one call per device:
-
-```sql
-SELECT 'core1' AS device, * FROM snmp.main.snmp_table('10.0.0.1', 'ifXTable')
-UNION ALL
-SELECT 'core2', * FROM snmp.main.snmp_table('10.0.0.2', 'ifXTable');
+-- One row per device: its name and its platform, the sysObjectID OID named
+-- offline with snmp_oid_name (for example 'NET-SNMP-
+-- MIB::netSnmpAgentOIDs.10' for a Linux Net-SNMP agent)
+SELECT max(value) FILTER (WHERE object = 'sysName') AS sys_name,
+  snmp.main.snmp_oid_name(
+    max(value) FILTER (WHERE object = 'sysObjectID')
+  ) AS platform
+FROM snmp.main.snmp_get('192.0.2.20', 'sysName.0', 'sysObjectID.0');
 ```
 
 ## Credentials
@@ -166,33 +106,16 @@ Without a matching secret, the worker reads `SNMP_COMMUNITY`, `SNMP_USER`,
 environment. A `community := '...'` argument overrides both. Credentials are never logged
 or stored in scan state.
 
-## MIBs
+## Documentation
 
-Names resolve offline against the MIB modules bundled with pysnmp (SNMPv2-MIB and the
-SNMP framework MIBs) plus pre-compiled IETF, IANA and Net-SNMP modules in
-[`src/snmp_worker/mibs/`](src/snmp_worker/mibs/): IF-MIB, IP-MIB, IP-FORWARD-MIB,
-IPV6-MIB, TCP-MIB, UDP-MIB, HOST-RESOURCES-MIB, ENTITY-MIB, ENTITY-SENSOR-MIB,
-EtherLike-MIB, DISMAN-EVENT-MIB, UCD-SNMP-MIB, NET-SNMP-MIB, NET-SNMP-AGENT-MIB and
-IF-INVERTED-STACK-MIB.
+- **[Orchard: Query SNMP Devices — GET, Walk & MIB Tables —](https://query.farm/products/orchard/connectors/snmp/)**: every function and table, with examples you can run, and setup for each way to run the worker (release binary, signed Docker image, or your own server).
+- [Catalog reference](https://query.farm/products/orchard/connectors/snmp/#catalog): the full list of functions and tables with their arguments and columns.
+- [Executed notebooks](notebooks/README.md): worked analyses using the published worker.
+- [What is VGI?](https://query.farm/vgi/): the protocol that connects workers like this one to DuckDB.
 
-```sql
-SELECT module, name FROM snmp.main.snmp_mib_objects(kind := 'table') ORDER BY module, name;
-```
-
-**Vendor MIBs.** Compile them with [pysmi](https://www.pysnmp.com/pysmi) and point
-`SNMP_MIB_DIRS` (a `:`-separated list; `;` on Windows) at the output directory before
-DuckDB starts the worker:
-
-```bash
-uvx --from pysmi mibdump --destination-directory ~/mibs --generate-mib-texts \
-    --mib-source file:///path/to/vendor/mibs --mib-source https://mibs.pysnmp.com/asn1/@mib@ \
-    CISCO-PROCESS-MIB
-export SNMP_MIB_DIRS=~/mibs
-```
-
-Anything not in a loaded MIB still works numerically: `snmp_walk` and `snmp_get` return
-the numeric OID, the deepest known name (`SNMPv2-SMI::enterprises.9.9.109...`), the SNMP
-type and the raw value.
+<p align="center">
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/products/vgi/vgi-logo.png" alt="VGI: Vector Gateway Interface" width="160"></a>
+</p>
 
 ## Development
 
@@ -203,55 +126,8 @@ make test-sql     # test/sql/*.test through DuckDB (TRANSPORT=stdio|launch|http)
 make lint-explain # metadata report (vgi-lint), settings in vgi-lint.toml
 ```
 
-The tests never touch a real network device. `test/snmp_agent/serve.py` runs
-[snmpsim](https://www.pysnmp.com/snmpsim) on a random local UDP port with the records in
-`test/snmp_agent/data/` (communities `public` and `private`), a generated 2,500-interface
-device (community `big`) for multi-batch streaming, and an SNMPv3 user (`simulator`, SHA
-`auctoritas`, AES `privatus`; snmpsim picks the data by context name, so v3 tests pass
-`context := 'public'`).
+## License
 
-The device functions' catalog examples use documentation addresses (RFC 5737
-`192.0.2.0/24`), so vgi-lint's scan probe is waived for them in `vgi-lint.toml`; the SQL
-tests cover them instead.
-
-`stdout` carries the Arrow protocol, so log to stderr (`logging`; `--debug` turns it up).
-The worker also serves HTTP (`vgi-snmp-worker --http --port 8000`, or the `Dockerfile`).
-A worker running in a container needs a network path (UDP 161) to the devices it polls.
-
-Layout:
-
-```
-src/snmp_worker/
-  worker.py        # assembles the catalog (FUNCTIONS)
-  meta.py          # catalog/schema metadata
-  client.py        # targets, credentials, the `snmp` secret type, GET/GETNEXT/GETBULK
-  mib.py           # MIB loading, name/OID resolution, value rendering and typing
-  common.py        # connection arguments and the varbind result schema
-  snmp_get.py      # snmp_get
-  snmp_walk.py     # snmp_walk (resumable cursor)
-  snmp_table.py    # snmp_table (MIB-typed schema, projection pushdown, streaming)
-  oid_functions.py # snmp_oid, snmp_oid_name
-  mib_objects.py   # snmp_mib_objects
-  mibs/            # pre-compiled MIB modules (generated by pysmi)
-test/snmp_agent/   # snmpsim fixture agent
-test/sql/          # sqllogictest files run through DuckDB
-tests/             # pytest unit tests
-```
-
-## Support
-
-Open an issue on [this repository](https://github.com/Query-farm/vgi-snmp/issues). For
-VGI itself, see [query.farm](https://query.farm).
-
-## Authorship & License
-
-Written by [Query.Farm](https://query.farm). Released under the BSD Zero Clause License
-(see [LICENSE](LICENSE)). The bundled MIB modules are derived from IETF, IANA and
-Net-SNMP MIB definitions under their own terms; see
-[`src/snmp_worker/mibs/README.md`](src/snmp_worker/mibs/README.md).
+0BSD, see [LICENSE](LICENSE). Written by [Query.Farm](https://query.farm).
 
 Copyright 2026 Query Farm LLC - https://query.farm
-
-## Executed notebooks
-
-[Storage units and alert thresholds](notebooks/README.md) — query a synthetic local SNMP agent and compare percentage utilization with absolute free capacity.
